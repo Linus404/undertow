@@ -4,6 +4,14 @@ A CLAP stereo delay for Windows and Linux with a recurrent audio network and an 
 
 ![Undertow network view showing three processing stages and the stereo output](network.png)
 
+## Install on Linux x86-64
+
+1. Download the Linux ZIP from [GitHub Releases](https://github.com/Linus404/undertow/releases) and extract it.
+2. Close your host, create `~/.clap` if necessary and copy `Undertow.clap` there.
+3. Reopen the host, rescan plug-ins and insert **Undertow** as a stereo effect.
+
+The binary requires glibc 2.35 or newer, libstdc++, libgcc_s, Cairo, X11 and Xext. The editor requires X11 embedding support.
+
 ## Install on Windows x64
 
 1. Download the Windows ZIP from [GitHub Releases](https://github.com/Linus404/undertow/releases) and extract it.
