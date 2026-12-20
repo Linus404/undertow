@@ -109,7 +109,7 @@ class Inspector {
         if (page == 1)
             network.click(x, y);
     }
-    void paint(cairo_t *g, Controls params, bool fresh) {
+    void paint(Context *g, Controls params, bool fresh) {
         Canvas p{g};
         p.rect(0, 0, width, height, bg);
         current = params;

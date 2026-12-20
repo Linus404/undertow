@@ -26,22 +26,15 @@ class Network {
     void connection(Canvas p, int a, int b, const Value &v) const {
         bool focus = selected < 0 || selected == a || selected == b;
         float level = light(v.rms);
-        p.color(polarity(v.sample), focus ? .24 + .76 * level : .09);
-        cairo_set_line_width(p.g, focus ? 1 + 3.5 * level : 1);
+        unsigned c = polarity(v.sample);
+        double opacity = focus ? .24 + .76 * level : .09, thickness = focus ? 1 + 3.5 * level : 1;
         int ax = x(a), ay = y(a), bx = x(b), by = y(b);
         if (a == b) {
-            cairo_move_to(p.g, ax - 13, ay - 10);
-            cairo_curve_to(p.g, ax - 46, ay - 37, ax + 46, ay - 37, ax + 13, ay - 10);
-            cairo_stroke(p.g);
-            cairo_move_to(p.g, ax + 13, ay - 10);
-            cairo_line_to(p.g, ax + 16, ay - 20);
-            cairo_line_to(p.g, ax + 23, ay - 14);
-            cairo_fill(p.g);
-        } else {
-            cairo_move_to(p.g, ax + 16, ay);
-            cairo_curve_to(p.g, ax + 105, ay, bx - 105, by, bx - 18, by);
-            cairo_stroke(p.g);
-        }
+            p.curve(ax - 13, ay - 10, ax - 46, ay - 37, ax + 46, ay - 37, ax + 13, ay - 10, c,
+                    opacity, thickness);
+            p.arrow(ax + 13, ay - 10, c, opacity);
+        } else
+            p.curve(ax + 16, ay, ax + 105, ay, bx - 105, by, bx - 18, by, c, opacity, thickness);
     }
     void inspect(Canvas p, const Trace &t, int id) const {
         int l = graph::layer(id);
@@ -115,16 +108,7 @@ class Network {
         }
         for (int i = 0; i < graph::count; i++) {
             auto &v = t.units[i].output;
-            // Text leaves a current point. Start a fresh path for every circle.
-            cairo_new_path(p.g);
-            cairo_arc(p.g, x(i), y(i), 17, 0, 6.284);
-            p.color(bg);
-            cairo_fill_preserve(p.g);
-            p.color(polarity(v.sample), .85 * light(v.rms));
-            cairo_fill_preserve(p.g);
-            p.color(i == selected ? ink : sub, i == selected ? 1 : .55);
-            cairo_set_line_width(p.g, i == selected ? 3 : 1);
-            cairo_stroke(p.g);
+            p.node(x(i), y(i), polarity(v.sample), .85 * light(v.rms), i == selected);
             p.text(x(i), y(i) + 5, name(i), light(v.rms) > .7 ? black : ink, 14, true, true, .5);
         }
         p.line(30, 510, 1090, 510, rule);

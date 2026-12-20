@@ -1,21 +1,34 @@
-// Minimal X11 host. Verify embedding, GUI-to-host parameter flush, state
+// Minimal CLAP host. Verify embedding, GUI-to-host parameter flush, state
 // persistence and repeated destruction with no Bitwig installation required.
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <X11/Xlib.h>
+#include <dlfcn.h>
+#endif
 #include <cassert>
 #include <clap/clap.h>
 #include <clap/ext/remote-controls.h>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <dlfcn.h>
 #include <vector>
 int main() {
+#ifdef _WIN32
+    auto lib = LoadLibraryW(L".\\Undertow.clap");
+    if (!lib) {
+        std::fprintf(stderr, "LoadLibraryW failed %lu\n", GetLastError());
+        return 1;
+    }
+    auto entry = reinterpret_cast<const clap_plugin_entry_t *>(GetProcAddress(lib, "clap_entry"));
+#else
     auto lib = dlopen("./Undertow.clap", RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
         puts(dlerror());
         return 1;
     }
     auto entry = (const clap_plugin_entry_t *)dlsym(lib, "clap_entry");
+#endif
     assert(entry && entry->init("./Undertow.clap"));
     auto factory = (const clap_plugin_factory_t *)entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
     clap_host_t host{CLAP_VERSION,
@@ -33,6 +46,14 @@ int main() {
     auto gui = (const clap_plugin_gui_t *)p->get_extension(p, CLAP_EXT_GUI);
     auto params = (const clap_plugin_params_t *)p->get_extension(p, CLAP_EXT_PARAMS);
     auto state = (const clap_plugin_state_t *)p->get_extension(p, CLAP_EXT_STATE);
+#ifdef _WIN32
+    HWND parent = CreateWindowExW(0, L"STATIC", L"CLAP test", WS_POPUP | WS_VISIBLE, 0, 0, 1120,
+                                  734, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    assert(parent);
+    clap_window_t w{};
+    w.api = CLAP_WINDOW_API_WIN32;
+    w.win32 = parent;
+#else
     auto d = XOpenDisplay(nullptr);
     assert(d);
     auto root = DefaultRootWindow(d);
@@ -42,6 +63,7 @@ int main() {
     clap_window_t w{};
     w.api = CLAP_WINDOW_API_X11;
     w.x11 = parent;
+#endif
     std::vector<char> data;
     clap_ostream_t os{&data, [](auto *s, const void *ptr, uint64_t n) -> int64_t {
                           auto b = (const char *)ptr;
@@ -106,6 +128,7 @@ int main() {
     block.audio_inputs_count = block.audio_outputs_count = 1;
     block.frames_count = 480;
     assert(p->start_processing(p));
+    double energy = 0;
     for (int k = 0; k < 300; ++k) {
         for (int i = 0; i < 480; ++i) {
             int t = k * 480 + i;
@@ -113,7 +136,12 @@ int main() {
             right[i] = k % 48 < 12 ? .2f * std::sin(.072 * t) : 0;
         }
         assert(p->process(p, &block) != CLAP_PROCESS_ERROR);
+        for (int i = 0; i < 480; ++i) {
+            assert(std::isfinite(outL[i]) && std::isfinite(outR[i]));
+            energy += std::abs(outL[i] - left[i]) + std::abs(outR[i] - right[i]);
+        }
     }
+    assert(energy > 0);
     p->stop_processing(p);
     std::vector<char> trained, again;
     os.ctx = &trained;
@@ -128,6 +156,29 @@ int main() {
     for (int pass = 0; pass < 3; pass++) {
         assert(gui->create(p, w.api, false) && gui->set_parent(p, &w) && gui->show(p));
         p->on_main_thread(p);
+#ifdef _WIN32
+        HWND child = GetWindow(parent, GW_CHILD);
+        assert(child && IsWindowVisible(child));
+        auto click = [&](int x, int y) {
+            SendMessageW(child, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+            SendMessageW(child, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+            p->on_main_thread(p);
+            UpdateWindow(child);
+        };
+        assert(p->start_processing(p));
+        for (int i = 0; i < 60; i++)
+            assert(p->process(p, &block) != CLAP_PROCESS_ERROR);
+        p->stop_processing(p);
+        click(530, 26);
+        click(560, 201);
+        click(680, 26);
+        click(380, 26);
+        HDC dc = GetDC(child);
+        auto pixel = GetPixel(dc, 10, 100);
+        ReleaseDC(child, dc);
+        assert(pixel == RGB(228, 227, 219));
+        click(32, 118);
+#else
         Window r, par, *children;
         unsigned count;
         assert(XQueryTree(d, parent, &r, &par, &children, &count) && count == 1);
@@ -139,21 +190,32 @@ int main() {
         e.xbutton.y = 118;
         XSendEvent(d, children[0], False, ButtonPressMask, &e);
         XSync(d, false);
+#endif
         p->on_main_thread(p);
         clap_output_events_t out{nullptr, [](auto *, auto *) { return true; }};
         params->flush(p, nullptr, &out);
         double v;
         assert(params->get_value(p, 0, &v) && v == 0);
         assert(restore(data) && params->get_value(p, 0, &v) && v > .031 && v < .033);
+#ifndef _WIN32
         XFree(children);
+#endif
         gui->hide(p);
         gui->destroy(p);
     }
+#ifdef _WIN32
+    DestroyWindow(parent);
+#else
     XDestroyWindow(d, parent);
     XCloseDisplay(d);
+#endif
     p->deactivate(p);
     p->destroy(p);
     entry->deinit();
+#ifdef _WIN32
+    FreeLibrary(lib);
+#else
     dlclose(lib);
+#endif
     puts("GUI embed, parameter flush, state round trip and teardown passed.");
 }

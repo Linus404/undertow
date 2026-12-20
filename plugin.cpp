@@ -11,7 +11,11 @@
 #include <new>
 
 #include "dsp/registry.hpp"
+#ifdef _WIN32
+#include "ui/editor_win32.hpp"
+#else
 #include "ui/editor.hpp"
+#endif
 #include <clap/ext/gui.h>
 #include <clap/ext/timer-support.h>
 namespace {
@@ -20,7 +24,7 @@ constexpr char id[] = "local.nn-dub.undertow";
 constexpr unsigned count = initial.size();
 const char *features[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_DELAY, nullptr};
 const clap_plugin_descriptor_t desc = {
-    CLAP_VERSION, id, "Undertow", "nn-dub", "", "", "", "2.4", "Three-layer recurrent echo",
+    CLAP_VERSION, id, "Undertow", "nn-dub", "", "", "", "2.4.1", "Three-layer recurrent echo",
     features};
 
 struct Bank {
@@ -261,13 +265,20 @@ void tick(Plugin p) {
         });
 }
 const clap_plugin_timer_support_t timerExt = {[](Plugin p, clap_id) { tick(p); }};
+#ifdef _WIN32
+constexpr auto windowAPI = CLAP_WINDOW_API_WIN32;
+auto parentHandle(const clap_window_t *win) { return static_cast<HWND>(win->win32); }
+#else
+constexpr auto windowAPI = CLAP_WINDOW_API_X11;
+auto parentHandle(const clap_window_t *win) { return win->x11; }
+#endif
 bool supported(Plugin, const char *api, bool floating) {
-    return api && !floating && !std::strcmp(api, CLAP_WINDOW_API_X11);
+    return api && !floating && !std::strcmp(api, windowAPI);
 }
 const clap_plugin_gui_t gui = {
     supported,
     [](Plugin, const char **api, bool *floating) {
-        *api = CLAP_WINDOW_API_X11;
+        *api = windowAPI;
         *floating = false;
         return true;
     },
@@ -298,7 +309,7 @@ const clap_plugin_gui_t gui = {
     [](Plugin p, const clap_window_t *win) {
         try {
             return win && supported(p, win->api, false) && bank(p).editor &&
-                   bank(p).editor->attach(win->x11);
+                   bank(p).editor->attach(parentHandle(win));
         } catch (...) {
             return false;
         }

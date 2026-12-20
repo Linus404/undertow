@@ -1,6 +1,16 @@
 #pragma once
 #include "../dsp/engine.hpp"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <objidl.h>
+#include <windows.h>
+
+#include <gdiplus.h>
+#else
 #include <cairo/cairo.h>
+#endif
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -18,8 +28,50 @@ template <class... T> std::string fmt(const char *f, T... args) {
     std::snprintf(b, sizeof b, f, args...);
     return b;
 }
+#ifdef _WIN32
+using Context = Gdiplus::Graphics;
+#else
+using Context = cairo_t;
+#endif
 struct Canvas {
-    cairo_t *g;
+    Context *g;
+#ifdef _WIN32
+    static Gdiplus::Color rgba(unsigned c, double a = 1) {
+        return Gdiplus::Color((unsigned(a * 255 + .5) << 24) | c);
+    }
+    void rect(double x, double y, double w, double h, unsigned c, float alpha = 1) {
+        Gdiplus::SolidBrush brush(rgba(c, alpha));
+        g->FillRectangle(&brush, float(x), float(y), float(w), float(h));
+    }
+    void line(double x, double y, double x2, double y2, unsigned c, double thickness = 1,
+              double alpha = 1) {
+        Gdiplus::Pen pen(rgba(c, alpha), float(thickness));
+        g->DrawLine(&pen, float(x), float(y), float(x2), float(y2));
+    }
+    void text(double x, double y, const std::string &s, unsigned c = ink, int size = 13,
+              bool mono = false, bool bold = false, double align = 0) {
+        if (s.empty())
+            return;
+        wchar_t buf[512];
+        int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, buf, 512);
+        if (!n)
+            return;
+        Gdiplus::FontFamily preferred(mono ? L"Consolas" : L"Segoe UI");
+        auto family = preferred.IsAvailable() ? &preferred
+                                              : (mono ? Gdiplus::FontFamily::GenericMonospace()
+                                                      : Gdiplus::FontFamily::GenericSansSerif());
+        int style = bold ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular;
+        Gdiplus::Font font(family, float(size), style, Gdiplus::UnitPixel);
+        Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
+        format.SetAlignment(align == 1    ? Gdiplus::StringAlignmentFar
+                            : align == .5 ? Gdiplus::StringAlignmentCenter
+                                          : Gdiplus::StringAlignmentNear);
+        double ascent = double(size) * family->GetCellAscent(style) / family->GetEmHeight(style);
+        Gdiplus::SolidBrush brush(rgba(c));
+        g->DrawString(buf, n - 1, &font, Gdiplus::PointF(float(x), float(y - ascent)), &format,
+                      &brush);
+    }
+#else
     void color(unsigned c, double a = 1) {
         cairo_set_source_rgba(g, ((c >> 16) & 255) / 255., ((c >> 8) & 255) / 255.,
                               (c & 255) / 255., a);
@@ -50,6 +102,52 @@ struct Canvas {
         }
         cairo_move_to(g, x, y);
         cairo_show_text(g, s.c_str());
+    }
+#endif
+    void curve(int x, int y, int a, int b, int c, int d, int ex, int ey, unsigned colorValue,
+               double opacity, double thickness) {
+#ifdef _WIN32
+        Gdiplus::Pen pen(rgba(colorValue, opacity), float(thickness));
+        g->DrawBezier(&pen, x, y, a, b, c, d, ex, ey);
+#else
+        color(colorValue, opacity);
+        cairo_set_line_width(g, thickness);
+        cairo_move_to(g, x, y);
+        cairo_curve_to(g, a, b, c, d, ex, ey);
+        cairo_stroke(g);
+#endif
+    }
+    void arrow(int x, int y, unsigned c, double opacity) {
+#ifdef _WIN32
+        Gdiplus::SolidBrush brush(rgba(c, opacity));
+        Gdiplus::Point points[] = {{x, y}, {x + 3, y - 10}, {x + 10, y - 4}};
+        g->FillPolygon(&brush, points, 3);
+#else
+        color(c, opacity);
+        cairo_move_to(g, x, y);
+        cairo_line_to(g, x + 3, y - 10);
+        cairo_line_to(g, x + 10, y - 4);
+        cairo_fill(g);
+#endif
+    }
+    void node(int x, int y, unsigned c, double opacity, bool selected) {
+#ifdef _WIN32
+        Gdiplus::SolidBrush base(rgba(bg)), fill(rgba(c, opacity));
+        Gdiplus::Pen border(rgba(selected ? ink : sub, selected ? 1 : .55), selected ? 3.f : 1.f);
+        g->FillEllipse(&base, x - 17, y - 17, 34, 34);
+        g->FillEllipse(&fill, x - 17, y - 17, 34, 34);
+        g->DrawEllipse(&border, x - 17, y - 17, 34, 34);
+#else
+        cairo_new_path(g);
+        cairo_arc(g, x, y, 17, 0, 6.284);
+        color(bg);
+        cairo_fill_preserve(g);
+        color(c, opacity);
+        cairo_fill_preserve(g);
+        color(selected ? ink : sub, selected ? 1 : .55);
+        cairo_set_line_width(g, selected ? 3 : 1);
+        cairo_stroke(g);
+#endif
     }
 };
 

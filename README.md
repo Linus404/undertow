@@ -1,6 +1,16 @@
 # Undertow
 
-A Linux CLAP stereo delay with a recurrent audio network and an output layer that learns from incoming audio. It runs entirely inside the host.
+A CLAP stereo delay for Windows and Linux with a recurrent audio network and an output layer that learns from incoming audio. It runs entirely inside the host.
+
+![Undertow network view showing three processing stages and the stereo output](network.png)
+
+## Install on Windows x64
+
+1. Download the Windows ZIP from [GitHub Releases](https://github.com/Linus404/undertow/releases) and extract it.
+2. Close the host. Copy `Undertow.clap` to `%LOCALAPPDATA%\Programs\Common\CLAP\`. Create the folder if needed.
+3. Reopen your 64-bit CLAP host, rescan plug-ins and insert **Undertow** as a stereo audio effect.
+
+The ZIP contains an unsigned plug-in. The Windows build was tested under Wine with the included CLAP test host. Native Windows Bitwig testing is still pending.
 
 ## Playing the effect
 
@@ -21,7 +31,9 @@ To hear the resampling alone, set Damping to zero, hold Memory fixed and sweep S
 
 ## Online learning
 
-Open [Learning](learning.png) and play a repeating chord. Turn Variation up, then set Learn to zero when you like the result. To return to the original sound, keep Learn at zero and click **Reset weights**. Pausing the view only freezes the display.
+Open **Learning** and play a repeating chord. Turn Variation up, then set Learn to zero when you like the result. To return to the original sound, keep Learn at zero and click **Reset weights**. Pausing the view only freezes the display.
+
+![Learning tab with goal controls, six live weights and before and after loss](learning.png)
 
 The six connections from C to the outputs adapt independently in two rows of three. All delays, connections inside A–C and feedback gains stay fixed during learning. The dry path is independent of learning. A CLAP state save includes the eight parameters and six accepted weights. The transient delay buffers, partial windows and score counters restart on load.
 
@@ -41,9 +53,13 @@ The optimizer runs inside the audio processor with preallocated buffers. There i
 
 ## Reading the display
 
-[Sound](sound.png) shows both signals after the blend gains. Each lane holds 5.4 seconds of stereo RMS levels. Click a plot to pause the display, then open [Network](network.png). Audio continues.
+**Sound** shows both signals after the blend gains. Each lane holds 5.4 seconds of stereo RMS levels. Click a plot to pause the display, then open **Network**. Audio continues.
 
-Select a [neuron](neuron.png) to see its inputs and output. Orange indicates positive samples and blue indicates negative samples. Brightness uses 10 ms RMS. Signs and numerical values use the last sample in the interval. A loop arrow marks delayed self-feedback. The output column shows the echo before final damping and blend.
+![Sound tab showing the original chord and the echo at the same time scale](sound.png)
+
+Select a neuron to see its inputs and output. Orange indicates positive samples and blue indicates negative samples. Brightness uses 10 ms RMS. Signs and numerical values use the last sample in the interval. A loop arrow marks delayed self-feedback. The output column shows the echo before final damping and blend.
+
+![Selected neuron with measured contributions, delay and activation](neuron.png)
 
 ## Signal path
 
@@ -59,7 +75,7 @@ Select a [neuron](neuron.png) to see its inputs and output. Orange indicates pos
 - dsp/learning.hpp scores parallel mixes and updates the readout. ui/learning.hpp displays the last score and the six measured weights.
 - dsp/resample.hpp implements a 32-tap windowed sinc reader. Faster taps filter the source before pitch shifting. Two filter phases cover the supported half-sample increments. The nonlinear stages run at the host rate and can still generate aliases.
 - dsp/mix.hpp defines gain and filter calculations. plugin.cpp handles CLAP, automation, blending and persistence.
-- ui/editor.hpp embeds the X11 editor. ui/components.hpp provides shared controls. ui/inspector.hpp renders measured traces with Cairo.
+- ui/editor.hpp embeds the Linux X11 editor and ui/editor_win32.hpp embeds the Windows child window. The shared inspector and controls use Cairo on Linux and GDI+ on Windows.
 
 ## Build and test on Linux
 
@@ -73,7 +89,17 @@ clang-format --dry-run --Werror plugin.cpp dsp/*.hpp ui/*.hpp tests/*.cpp
 
 The tests cover impulse response, delayed onset, rejection of aliasing on the octave path, learning, silence, weight bounds, learned state round trips, remote parameter order and X11 embedding. The build writes Undertow.clap locally. With the host closed, copy it into ~/.clap/ and reopen the host. WAV comparisons, vendor headers and binaries are ignored by Git.
 
-The current build targets Linux x86-64 with an X11 child window. State uses native doubles.
+## Cross-compile for Windows x64
+
+Use the same CLAP headers as the Linux build. Put [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases) with UCRT on your PATH. The release was built with LLVM-MinGW 20261215.
+
+```sh
+./build-windows.sh
+cd build/windows
+wine host.exe
+```
+
+The build produces `Undertow.clap` and a separate test host. Only the plug-in goes in the CLAP directory. The Windows editor uses Win32 and GDI+ supplied by the operating system. Both platforms store plug-in state as native doubles.
 
 ## License
 
