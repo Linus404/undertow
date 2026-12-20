@@ -1,0 +1,7 @@
+*.clap
+*.wav
+*.raw
+*.o
+/build/
+/vendor/
+live.png
